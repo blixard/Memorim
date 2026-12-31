@@ -3,19 +3,28 @@
    `content` has exactly the shape of window.MEMORIM in content.js. Photos are
    never stored inside it: a memory holds a path such as "photos/ab12.jpg", and
    newly added photos wait in `photos` (path -> Blob) until they are saved.
-   Drafts live in IndexedDB, with each photo stored once under its path. */
+   Drafts live in IndexedDB, with each photo stored once under its path.
+
+   It works in one of two ways. With accounts off, saving writes content.js and
+   photos/ into the site folder. With accounts on, `cloud` (js/cloud.js) is set,
+   and publishing stores the signed-in person's own pond online. */
 
 const $ = id => document.getElementById(id);
-const PHOTO_SIZE = 1400;                         // longest side, in pixels
+const PHOTO_SIZE = cloud ? cloud.LIMITS.photoSize : 1400;       // longest side, in pixels
+const PHOTO_BYTES = cloud ? cloud.LIMITS.photoBytes : Infinity;
+const MAX_MEMORIES = cloud ? cloud.LIMITS.memories : Infinity;
 const CAN_SAVE_TO_FOLDER = "showDirectoryPicker" in window;
 
-let content, photos = new Map(), savedAt = 0;    // savedAt: version now in the site folder
+let content, photos = new Map(), savedAt = 0;    // savedAt: version visitors now see
+let user = null, pondId = null;                  // only with accounts on
 
 /* ---------- storage ---------- */
 
-const store = (() => {
+let store;
+
+function openStore(owner) {
   // Named after the folder, so several sites on one address don't share drafts.
-  const name = "memorim:" + location.pathname.replace(/[^/]*$/, "");
+  const name = "memorim:" + location.pathname.replace(/[^/]*$/, "") + (owner ? ":" + owner : "");
   let opening;
   const open = () => opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(name, 1);
@@ -35,12 +44,13 @@ const store = (() => {
     get: (table, key) => run(table, "readonly", s => s.get(key)),
     set: (table, key, value) => run(table, "readwrite", s => s.put(value, key)),
     remove: (table, key) => run(table, "readwrite", s => s.delete(key)),
+    clear: () => Promise.all(["state", "photos"].map(table => run(table, "readwrite", s => s.clear()))),
     all: async table => {
       const [keys, values] = await Promise.all([run(table, "readonly", s => s.getAllKeys()), run(table, "readonly", s => s.getAll())]);
       return new Map(keys.map((key, i) => [key, values[i]]));
     },
   };
-})();
+}
 
 let draftTimer, draftFailed = false;
 
@@ -64,12 +74,17 @@ function changed() {
   showStatus();
 }
 
+const isUnsaved = () => (content.updatedAt || 0) > savedAt;
+
 function showStatus() {
-  const unsaved = (content.updatedAt || 0) > savedAt;
-  $("status").textContent = !unsaved ? "Everything is saved to the site"
-    : draftFailed ? "Not saved. This browser can't keep drafts, so save before closing."
-    : "Draft kept in this browser, not in the site yet";
+  const unsaved = isUnsaved();
+  $("status").textContent = draftFailed && unsaved ? "Not saved. This browser can't keep drafts, so save before closing."
+    : !cloud ? (unsaved ? "Draft kept in this browser, not in the site yet" : "Everything is saved to the site")
+    : !savedAt ? "Not published yet"
+    : unsaved ? "Changes kept in this browser, not published yet" : "Everything is published";
   $("revert").disabled = !unsaved;
+  $("share").hidden = !cloud || !savedAt;
+  if (cloud && savedAt) $("link").value = pondLink();
 }
 
 /* ---------- messages ---------- */
@@ -110,11 +125,13 @@ function showKissField() {
 
 /* ---------- memories ---------- */
 
+const formatDate = date => date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+
 const cards = $("cards");
 const urls = new Map();                          // path -> object URL
 
 function photoUrl(memory, position) {
-  if (!photos.has(memory.image)) return imageFor(memory, position);
+  if (!photos.has(memory.image)) return cloud?.isCloudImage(memory.image) ? drawing(null, position) : imageFor(memory, position);
   if (!urls.has(memory.image)) urls.set(memory.image, URL.createObjectURL(photos.get(memory.image)));
   return urls.get(memory.image);
 }
@@ -134,7 +151,9 @@ function makeCard(memory) {
     e.target.value = "";
     if (!file) return;
     try {
-      memory.image = await storePhoto(file);
+      const [image, info] = await Promise.all([storePhoto(file), readPhotoInfo(file)]);
+      memory.image = image;
+      fillFromPhoto(card, info);
       edited();
       refreshCards();
     } catch { toast(`${file.name} couldn't be read. Try a JPG or PNG.`); }
@@ -149,8 +168,7 @@ function makeCard(memory) {
   find(".calendar").onclick = () => { try { picker.showPicker(); } catch { find("[data-key=date]").focus(); } };
   picker.onchange = () => {
     if (!picker.value) return;
-    const text = new Date(picker.value + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
-    memory.date = find("[data-key=date]").value = text;
+    memory.date = find("[data-key=date]").value = formatDate(new Date(picker.value + "T12:00"));
     edited();
   };
 
@@ -163,6 +181,22 @@ function makeCard(memory) {
   };
   find(".remove").onclick = () => removeMemories([memory], "Memory removed.");
   return card;
+}
+
+// What was filled in from each memory's photo, to tell it apart from what someone typed.
+const filledIn = new WeakMap();
+
+function fillFromPhoto(card, info) {
+  const { memory } = card, before = filledIn.get(memory) || {};
+  const found = { date: info.date ? formatDate(info.date) : "", place: info.place };
+  for (const key of ["date", "place"]) {
+    const current = memory[key] || "";
+    // Never replaces typed text; does replace a sample's details, or the previous photo's.
+    if (current && !memory.sample && current !== before[key]) continue;
+    if (!found[key] && !before[key]) continue;
+    memory[key] = card.querySelector(`[data-key=${key}]`).value = found[key];
+  }
+  filledIn.set(memory, found);
 }
 
 function refreshCards() {
@@ -196,8 +230,15 @@ function drawCards() {
   refreshCards();
 }
 
+// How many of `wanted` new memories fit; says so if not all do.
+function roomFor(wanted) {
+  const room = Math.min(wanted, Math.max(0, MAX_MEMORIES - content.memories.length));
+  if (room < wanted) toast(`A pond holds up to ${MAX_MEMORIES} memories.`);
+  return room;
+}
+
 function addMemory(image) {
-  const memory = { image, date: "", note: "" };
+  const memory = { image, date: "", place: "", note: "" };
   content.memories.push(memory);
   const card = makeCard(memory);
   cards.append(card);
@@ -240,17 +281,21 @@ async function shrink(file) {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(1, PHOTO_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const g = canvas.getContext("2d");
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    g.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .86));
-    if (!blob) throw new Error("Could not convert photo");
-    return blob;
+    // Very detailed photos may need a second, smaller try to fit PHOTO_BYTES.
+    for (const [size, quality] of [[1, .86], [1, .72], [.85, .68], [.7, .62], [.5, .6]]) {
+      const scale = Math.min(1, PHOTO_SIZE * size / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob) break;
+      if (blob.size <= PHOTO_BYTES) return blob;
+    }
+    throw new Error("Could not convert photo");
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -263,23 +308,35 @@ async function storePhoto(file) {
   return path;
 }
 
-async function addPhotos(files) {
-  const failed = [];
-  let first = null, done = 0;
+async function addPhotos(chosen) {
+  if (!content) return;                          // not signed in yet
+  const files = chosen.slice(0, roomFor(chosen.length)), failed = [];
+  if (!files.length) return;
+  let first = null, done = 0, dates = 0, places = 0;
   for (const file of files) {
     if (files.length > 1) toast(`Adding photo ${++done} of ${files.length}…`);
     try {
-      const card = addMemory(await storePhoto(file));
+      const [image, info] = await Promise.all([storePhoto(file), readPhotoInfo(file)]);
+      const card = addMemory(image);
+      fillFromPhoto(card, info);
+      changed();
+      dates += !!info.date;
+      places += !!info.place;
       first ??= card;
     } catch { failed.push(file.name); }
   }
   if (first) {
     first.scrollIntoView({ block: "center" });
-    first.querySelector("[data-key=date]").focus({ preventScroll: true });
+    // Start at the first thing still to be filled in.
+    [...first.querySelectorAll("[data-key]")].find(input => !input.value)?.focus({ preventScroll: true });
   }
   const added = files.length - failed.length;
-  if (failed.length) toast(`Couldn't read ${failed.join(", ")}. Try a JPG or PNG.`);
-  else toast(added === 1 ? "Photo added. Give it a date and a note." : `${added} photos added. Give each a date and a note.`);
+  if (files.length < chosen.length) toast(`Added ${added}. A pond holds up to ${MAX_MEMORIES} memories.`);
+  else if (failed.length) toast(`Couldn't read ${failed.join(", ")}. Try a JPG or PNG.`);
+  else if (added === 1) {
+    const got = [dates && "date", places && "place"].filter(Boolean).join(" and ");
+    toast(got ? `Photo added, with its ${got}. Now add a note.` : "Photo added. It didn't include a date or place, so add your own.");
+  } else toast(`${added} photos added. Dates found for ${dates}, places for ${places}.`);
 }
 
 /* ---------- saving ---------- */
@@ -348,6 +405,127 @@ async function downloadZip() {
   toast("Downloaded. Unzip it into the site folder, replacing content.js.");
 }
 
+/* ---------- publishing, with accounts on ---------- */
+
+const pondLink = () => new URL(`./?p=${pondId}`, location.href).href;
+
+async function publish() {
+  const samples = content.memories.filter(m => m.sample).length;
+  if (samples && !confirm(`Your pond still has ${samples} sample ${samples === 1 ? "memory" : "memories"} in it. Publish anyway?`)) return;
+  $("save").disabled = true;
+  try {
+    content.updatedAt ||= Date.now();
+    const version = content.updatedAt;           // edits made during the upload stay unpublished
+    toast("Publishing…");
+    const result = await cloud.publish({
+      uid: user.uid, pond: pondId, content: structuredClone(content), blobs: new Map(photos),
+      template: window.MEMORIM, basedOn: savedAt,
+      onProgress: (n, total) => toast(`Uploading photo ${n} of ${total}…`),
+    });
+    pondId = result.pond;
+    for (const [before, after] of result.renamed) {
+      photos.set(after, photos.get(before));
+      urls.set(after, urls.get(before) || URL.createObjectURL(photos.get(before)));
+      await store.set("photos", after, photos.get(before)).catch(noBackup);
+      for (const m of content.memories) if (m.image === before) m.image = after;
+    }
+    savedAt = version;
+    await saveDraft();
+    refreshCards();
+    toast("Published.", "Copy link", copyLink);
+  } catch (error) {
+    console.warn(error);
+    toast(`Not published. ${problem(error)}`);
+  }
+  $("save").disabled = false;
+  showStatus();
+}
+
+function problem(error) {
+  return {
+    "permission-denied": "The site refused it. Try signing out and in again.",
+    "resource-exhausted": "The site has reached its free limit for today. Your draft is safe, so try again tomorrow.",
+    "unavailable": "Check your connection and try again.",
+    "auth/popup-blocked": "Allow pop-ups for this site and try again.",
+    "auth/network-request-failed": "Check your connection and try again.",
+    "auth/unauthorized-domain": "This address isn't on the Firebase project's list of authorized domains.",
+    "auth/user-mismatch": "Choose the account you're signed in with.",
+  }[error.code] || error.message;
+}
+
+async function copyLink() {
+  try { await navigator.clipboard.writeText(pondLink()); toast("Link copied."); }
+  catch { $("link").focus(); $("link").select(); }
+}
+
+// Photos published earlier, perhaps from another device.
+async function fetchPhotos() {
+  const wanted = [...new Set(content.memories.map(m => m.image))].filter(image => cloud.isCloudImage(image) && !photos.has(image));
+  await Promise.all(wanted.map(async image => {
+    const blob = await cloud.readPhoto(pondId, image).catch(() => null);
+    if (blob) {
+      photos.set(image, blob);
+      store.set("photos", image, blob).catch(noBackup);
+      refreshCards();
+    } else for (const card of cards.children) {
+      if (card.memory.image === image) card.querySelector(".missing").hidden = false;
+    }
+  }));
+}
+
+function setUpAccounts() {
+  const say = text => { $("gateNote").textContent = text; };
+  $("editor").hidden = document.querySelector(".actions").hidden = $("download").hidden = true;
+  $("gate").hidden = false;
+  $("status").textContent = "";
+  $("save").textContent = "Publish";
+  $("savingNote").textContent = "Changes are kept in this browser as you work. Visitors see them once you publish.";
+  if (location.protocol === "file:") return say("Signing in needs a web address. See “Try it on your computer” in README.md.");
+
+  const cancelled = error => ["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code);
+  $("signIn").onclick = () => cloud.signIn().catch(error => { if (!cancelled(error)) say(problem(error)); });
+  $("save").onclick = publish;
+  $("copyLink").onclick = copyLink;
+  $("signOut").onclick = async () => {
+    if (isUnsaved() && !confirm("Your unpublished changes will stay in this browser until you sign in here again. Sign out?")) return;
+    if (draftTimer) await saveDraft();
+    if (!isUnsaved()) await store.clear().catch(() => {});
+    await cloud.signOut();
+  };
+  $("deleteAll").onclick = async () => {
+    if (!confirm("Delete your pond, its photos and your account? The link will stop working. This can't be undone.")) return;
+    clearTimeout(draftTimer);
+    draftTimer = null;
+    leaving = true;
+    try {
+      await cloud.deleteEverything();
+      await store.clear().catch(() => {});
+      location.reload();
+    } catch (error) {
+      leaving = false;
+      if (!cancelled(error)) toast(`Not finished. ${problem(error)}`);
+    }
+  };
+
+  let leaving = false;
+  cloud.onUser(async next => {
+    if (user && next?.uid !== user.uid) { if (!leaving) location.reload(); return; }
+    if (!next) { $("signIn").disabled = false; return; }
+    if (user) return;
+    user = next;
+    $("signIn").hidden = true;
+    say("Opening your pond…");
+    try { await begin(); } catch (error) {
+      // Stop here: carrying on with a blank pond could overwrite the real one.
+      console.warn(error);
+      return say(`Your pond couldn't be opened. ${problem(error)}`);
+    }
+    $("account").textContent = `Signed in as ${user.email}.`;
+    $("gate").hidden = true;
+    $("editor").hidden = document.querySelector(".actions").hidden = $("account").hidden = $("signOut").hidden = $("deleteAll").hidden = false;
+  }).catch(error => { console.warn(error); say("Sign-in couldn't be loaded. Check your connection, then reload the page."); });
+}
+
 /* ---------- preview ---------- */
 
 let previewView = "pond";
@@ -364,7 +542,7 @@ function showPreview(view) {
 
 // The real page in its own tab, showing the current details even before saving.
 function openPage() {
-  window.open("index.html?preview", "_blank");
+  window.open(cloud && savedAt && !isUnsaved() ? pondLink() : "index.html?preview", "_blank");
 }
 
 // The preview and any opened page ask for the content once they have loaded.
@@ -387,7 +565,14 @@ function show(next) {
 }
 
 async function begin() {
-  const site = window.MEMORIM || {};
+  store = openStore(user?.uid);
+  let site = window.MEMORIM || {};
+  if (cloud) {
+    pondId = await cloud.myPond(user.uid);
+    const published = pondId && await cloud.readPond(pondId, site);
+    // Newcomers start from the samples, never from memories that are really someone's.
+    site = published ? published.content : { ...site, updatedAt: 0, memories: site.memories.filter(m => m.sample) };
+  }
   savedAt = site.updatedAt || 0;
   let draft = null;
   try {
@@ -395,7 +580,7 @@ async function begin() {
     photos = await store.all("photos");
   } catch (error) { console.warn(error); draftFailed = true; }
 
-  // A draft counts only while it is newer than what's in content.js.
+  // A draft counts only while it is newer than what visitors see.
   show(draft && draft.updatedAt > savedAt ? draft : structuredClone(site));
 
   const used = new Set(content.memories.map(m => m.image));
@@ -403,6 +588,7 @@ async function begin() {
     photos.delete(path);
     store.remove("photos", path).catch(() => {});
   }
+  if (cloud) fetchPhotos();
 }
 
 $("addPhotos").onclick = () => $("photoPicker").click();
@@ -412,6 +598,7 @@ $("photoPicker").onchange = e => {
   if (files.length) addPhotos(files);
 };
 $("addBlank").onclick = () => {
+  if (!roomFor(1)) return;
   const card = addMemory("");
   card.scrollIntoView({ block: "center" });
   card.querySelector("[data-key=date]").focus({ preventScroll: true });
@@ -421,7 +608,7 @@ $("save").onclick = CAN_SAVE_TO_FOLDER ? saveToFolder : downloadZip;
 if (!CAN_SAVE_TO_FOLDER) { $("save").textContent = "Download zip"; $("download").hidden = true; }
 $("download").onclick = downloadZip;
 $("revert").onclick = () => {
-  if (!confirm("Discard every change since the site was last saved? This can't be undone.")) return;
+  if (!confirm(`Discard every change since you last ${cloud ? "published" : "saved"}? This can't be undone.`)) return;
   // content.js was read when this page opened, so reload to get the current one.
   clearTimeout(draftTimer);
   draftTimer = null;
@@ -445,4 +632,5 @@ addEventListener("drop", e => {
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden && draftTimer) saveDraft(); });
 
-begin();
+if (cloud) setUpAccounts();
+else begin();

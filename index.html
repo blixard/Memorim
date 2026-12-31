@@ -40,6 +40,7 @@
     pointer-events: none; transition: opacity .8s;
   }
   .hud svg { width: 26px; height: 16px; }
+  .hud:has(#count:empty) { display: none; }
   .hud.bump { animation: bump .5s ease; }
   @keyframes bump { 40% { transform: scale(1.18); } }
 
@@ -59,6 +60,14 @@
   }
   .catch:not(:focus-visible) { opacity: 0; pointer-events: none; }
 
+  .make {
+    position: fixed; right: calc(env(safe-area-inset-right) + 16px); bottom: calc(env(safe-area-inset-bottom) + 16px);
+    padding: 11px 20px; border-radius: 99px; background: rgb(8 20 40 / .72); color: var(--moon); text-decoration: none;
+    box-shadow: 0 0 0 1px rgb(255 243 207 / .3); transition: opacity .8s;
+  }
+  .make:hover { background: rgb(8 20 40 / .92); }
+  .finale-on .make { opacity: 0; }
+
   /* ---- polaroid ---- */
   dialog {
     border: 0; padding: 20px; background: none; color: var(--ink); margin: auto;
@@ -75,8 +84,8 @@
     display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #26304a;
     animation: develop 2.2s ease-out backwards;
   }
-  .polaroid time { display: block; margin: 16px 4px 4px; font: 400 .95rem var(--hand); opacity: .78; }
   .polaroid p { margin: 0 4px; font: 600 1.15rem/1.55 var(--hand); overflow-wrap: anywhere; }
+  .polaroid .when { margin: 16px 4px 4px; font: 400 .95rem/1.4 var(--hand); opacity: .78; }
   .pill {
     min-height: 48px; padding: 10px 26px; border-radius: 99px; background: var(--moon); color: var(--ink);
     font-size: 1.05rem; transition: transform .15s, filter .15s;
@@ -136,12 +145,13 @@
   </div>
   <div class="intro" id="intro"><h1 id="introTitle"></h1><p id="introText"></p></div>
   <button class="catch" id="catchNext">Catch the next memory</button>
+  <a class="make" id="makeOwn" href="admin.html" hidden>Make your own pond</a>
 </main>
 
 <dialog id="modal" aria-labelledby="note">
   <figure class="polaroid">
     <img id="photo" alt="">
-    <figcaption><time id="date"></time><p id="note"></p></figcaption>
+    <figcaption><p class="when" id="when"></p><p id="note"></p></figcaption>
   </figure>
   <button class="pill" id="closeModal"></button>
 </dialog>
@@ -163,6 +173,8 @@
 
 <script src="content.js"></script>
 <script src="js/drawings.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/cloud.js"></script>
 <script>
   function start() {
     if (!window.MEMORIM) {
@@ -174,10 +186,38 @@
     document.body.append(script);
   }
 
+  // Someone's own pond, at ?p=<id>. Photos are fetched only when they are needed.
+  async function openPond(id) {
+    const say = text => { document.getElementById("introText").textContent = text; };
+    const robots = Object.assign(document.createElement("meta"), { name: "robots", content: "noindex" });
+    document.head.append(robots);
+    say("Filling the pond…");
+    try {
+      const pond = await cloud.readPond(id, window.MEMORIM);
+      if (!pond) return say("This pond can't be found. The link may be incomplete, or its owner may have removed it.");
+      window.MEMORIM = pond.content;
+      for (const memory of pond.content.memories) {
+        const image = memory.image;
+        if (!cloud.isCloudImage(image)) continue;
+        memory.image = "";
+        let photo;
+        memory.load = () => photo ??= cloud.readPhoto(id, image)
+          .then(blob => blob && URL.createObjectURL(blob))
+          .catch(error => { photo = null; throw error; });
+      }
+      start();
+    } catch (error) {
+      console.warn(error);
+      say("The pond couldn't be loaded. Check your connection, then reload the page.");
+    }
+  }
+
   // Opened from the editor (as its preview, or in a new tab), ask it for the current
   // content, saved or not. If the editor has gone, content.js is used as normal.
   const editor = parent !== window ? parent : opener;
-  if (editor && new URLSearchParams(location.search).has("preview")) {
+  const query = new URLSearchParams(location.search);
+  if (cloud && /^[A-Za-z0-9]{20}$/.test(query.get("p"))) openPond(query.get("p"));
+  else if (editor && query.has("preview")) {
     const giveUp = setTimeout(() => { removeEventListener("message", receive); start(); }, 2500);
     addEventListener("message", receive);
     function receive(e) {
@@ -191,7 +231,10 @@
       start();
     }
     editor.postMessage("memorim-ready", location.protocol === "file:" ? "*" : location.origin);
-  } else start();
+  } else {
+    document.getElementById("makeOwn").hidden = !cloud;
+    start();
+  }
 </script>
 </body>
 </html>

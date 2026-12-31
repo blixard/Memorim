@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// Anyone who has a pond's link can view it, nobody can list ponds, and only the
+// owner can change one. Each account gets one pond with at most 100 photo slots.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isUser(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function pondPath(pond) { return /databases/$(database)/documents/ponds/$(pond); }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+
+    match /users/{uid} {
+      allow get: if isUser(uid);
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['pond'])
+        && request.resource.data.pond is string
+        && request.resource.data.pond.matches('^[A-Za-z0-9]{20}$')
+        && getAfter(pondPath(request.resource.data.pond)).data.owner == uid;
+      allow delete: if isUser(uid) && !existsAfter(pondPath(resource.data.pond));
+    }
+
+    match /ponds/{pond} {
+      function validPond() {
+        let data = request.resource.data;
+        return isUser(data.owner)
+          && data.keys().hasOnly(['owner', 'content', 'updatedAt'])
+          && data.content is string && data.content.size() <= 100000
+          && data.updatedAt is number;
+      }
+      allow get: if true;
+      allow create: if validPond() && getAfter(userPath(request.auth.uid)).data.pond == pond;
+      allow update: if isUser(resource.data.owner) && validPond();
+      allow delete: if isUser(resource.data.owner) && !existsAfter(userPath(request.auth.uid));
+
+      match /photos/{slot} {
+        function isOwner() {
+          return request.auth != null && get(pondPath(pond)).data.owner == request.auth.uid;
+        }
+        allow get: if true;
+        allow create, update: if slot.matches('^[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['jpeg', 'tag'])
+          && request.resource.data.jpeg is bytes && request.resource.data.jpeg.size() <= 300000
+          && request.resource.data.tag is string && request.resource.data.tag.size() <= 16
+          && isOwner();
+        allow delete: if isOwner();
+      }
+    }
+  }
+}

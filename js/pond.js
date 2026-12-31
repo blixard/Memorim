@@ -687,6 +687,7 @@ function catchFish(fish) {
   const [x, y] = fish.joints[2], color = fish.colors.base;
   memoryFish.splice(memoryFish.indexOf(fish), 1);
   const memory = MEMORIES[CONFIG.revealInOrder ? caught : fish.index];
+  photoOf(memory);
   caught++;
   updateCount();
   $("hud").classList.remove("bump");
@@ -1162,13 +1163,24 @@ function sendKiss() {
    ========================================================================== */
 const modal = $("modal");
 
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+let shown = null;
+
+// Online photos arrive when asked for; resolves to null if one can't be fetched.
+const photoOf = async memory => memory?.load ? memory.load().catch(() => null) : null;
+
 function openMemory(memory) {
+  shown = memory;
   const position = MEMORIES.indexOf(memory);
   const photo = $("photo");
   photo.onerror = () => { photo.onerror = null; photo.src = drawing(null, position); };
-  photo.src = imageFor(memory, position);
+  if (memory.load) {
+    photo.src = BLANK;                           // the polaroid opens dark if the photo is still on its way
+    photoOf(memory).then(url => { if (shown === memory) photo.src = url || drawing(null, position); });
+  } else photo.src = imageFor(memory, position);
+  photoOf(MEMORIES[caught]);                     // have the next one ready
   photo.alt = memory.alt || "";
-  $("date").textContent = memory.date || "";
+  $("when").textContent = [memory.date, memory.place].filter(Boolean).join(" · ");
   $("note").textContent = fill(memory.note);
   $("closeModal").textContent = inFinale ? "Close" : caught === TOTAL ? "One more thing…" : "Keep it safe";
   modal.style.setProperty("--tilt", `${rand(-3, 3).toFixed(1)}deg`);
@@ -1272,7 +1284,8 @@ causticTile = paintCaustics();
 lanternSprite = paintLantern();
 resize();
 stockPond();
-MEMORIES.forEach((m, i) => { new Image().src = imageFor(m, i); });   // so photos are ready when opened
+MEMORIES.forEach((m, i) => { if (!m.load) new Image().src = imageFor(m, i); });   // so photos are ready when opened
+if (CONFIG.revealInOrder) photoOf(MEMORIES[0]);
 requestAnimationFrame(frame);
 if (window.PREVIEW_VIEW === "finale") startFinale();
 else if (!TOTAL) setTimeout(startFinale, 1500);

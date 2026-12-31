@@ -73,7 +73,7 @@
   .photo:has(:focus-visible) { outline: 3px solid var(--mid); outline-offset: 2px; }
   .missing { color: var(--bad); font-size: .9rem; }
   .date { display: flex; gap: 6px; position: relative; }
-  .date input[type=text], .card textarea { font-family: var(--hand); }
+  .card input[type=text], .card textarea { font-family: var(--hand); }
   .card textarea { font-weight: 600; flex: 1; }
   .date input[type=date] { position: absolute; right: 0; bottom: 0; width: 44px; height: 1px; opacity: 0; pointer-events: none; }
   .icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: none; }
@@ -90,6 +90,12 @@
   }
   footer { display: grid; gap: 14px; justify-items: start; border-top: 1px solid var(--line); padding-top: 28px; }
   footer p { color: var(--quiet); max-width: 65ch; }
+
+  .btn.danger { color: var(--bad); border-color: var(--bad); }
+  .gate { max-width: 560px; margin: 0 auto; padding: 64px 20px; display: grid; gap: 18px; justify-items: start; }
+  .gate .small { font-size: .92rem; }
+  .share { padding: 24px; border-radius: 12px; background: var(--card); }
+  .share input { flex: 1 1 260px; width: auto; }
 
   #toast {
     position: fixed; bottom: calc(env(safe-area-inset-bottom) + 20px); left: 50%; translate: -50% 0; z-index: 8;
@@ -127,9 +133,27 @@
   </div>
 </header>
 
+<!-- Shown only when accounts are on (js/firebase-config.js). -->
+<section class="gate" id="gate" hidden>
+  <h2>Make a pond for someone</h2>
+  <p>Fill it with your photos and notes, then send them the link.</p>
+  <button class="btn main" id="signIn" disabled>Sign in with Google</button>
+  <p id="gateNote" role="status"></p>
+  <p class="small">Signing in stores your name, email address and profile picture with this site. Your pond's text and photos are stored when you publish. Anyone with your pond's link can view it, and this site's owner can access everything stored. You can delete it all at any time from the editor.</p>
+</section>
+
 <!-- Any input with data-path is linked to that setting in content.js. To add a
      new setting to the editor, add an input here; no script changes needed. -->
-<main>
+<main id="editor">
+  <section class="share" id="share" hidden>
+    <h2>Your pond is live</h2>
+    <p>Anyone with this link can see it, so only send it to people you trust.</p>
+    <div class="toolbar">
+      <input type="text" id="link" readonly aria-label="Link to your pond">
+      <button class="btn main" id="copyLink">Copy link</button>
+    </div>
+  </section>
+
   <section>
     <h2>Opening</h2>
     <p>The first thing they see. In any text, {name}, {year} and {count} turn into the name, the year and the number of memories.</p>
@@ -143,7 +167,7 @@
 
   <section>
     <h2>Memories <span id="total"></span></h2>
-    <p>Each one becomes a fish. Choose several photos at once, or drop them anywhere on this page.</p>
+    <p>Each one becomes a fish. Choose several photos at once, or drop them anywhere on this page. The date and place are filled in when a photo includes them, and visitors see both, so change or clear any you'd rather not share.</p>
     <div class="toolbar">
       <button class="btn main" id="addPhotos">Add photos</button>
       <button class="btn" id="addBlank">Add without a photo</button>
@@ -168,10 +192,13 @@
   </section>
 
   <footer>
-    <p>Changes are kept in this browser as you work. Visitors only see them once they are saved to the site folder, and uploaded again if the site is online.</p>
+    <p id="savingNote">Changes are kept in this browser as you work. Visitors only see them once they are saved to the site folder, and uploaded again if the site is online.</p>
+    <p id="account" hidden></p>
     <div class="toolbar" style="margin: 0">
       <button class="btn" id="download">Download as a zip</button>
       <button class="btn" id="revert">Discard unsaved changes</button>
+      <button class="btn" id="signOut" hidden>Sign out</button>
+      <button class="btn danger" id="deleteAll" hidden>Delete my pond and account</button>
     </div>
   </footer>
 </main>
@@ -185,6 +212,7 @@
       <input type="date" tabindex="-1" aria-hidden="true">
       <button class="icon calendar" aria-label="Pick a date"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 11h16M8 3v5M16 3v5"/></svg></button>
     </div>
+    <input type="text" data-key="place" placeholder="Where was it?" aria-label="Place">
     <textarea data-key="note" placeholder="What do you remember?" aria-label="Note"></textarea>
     <div class="order">
       <button class="icon earlier" aria-label="Move earlier"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -209,6 +237,9 @@
 <script src="content.js"></script>
 <script src="js/drawings.js"></script>
 <script src="js/zip.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/photo-info.js"></script>
 <script src="js/admin.js"></script>
 </body>
 </html>
