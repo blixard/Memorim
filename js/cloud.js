@@ -41,9 +41,12 @@ window.cloud = window.FIREBASE_CONFIG && (() => {
 
   // Only what people can edit is stored. Colours and the rest always come from this site's content.js.
   function pack(content) {
-    const { recipient, from, year, intro, revealInOrder, memories, finale } = content;
-    const { title, message, showKiss, kissLabel } = finale;
-    return JSON.stringify({ recipient, from, year, intro, revealInOrder, memories, finale: { title, message, showKiss, kissLabel } });
+    const { recipient, from, year, intro, revealInOrder, memories, finale, sound } = content;
+    const { title, message, showKiss, kissLabel, kissOne, kissMany } = finale;
+    return JSON.stringify({
+      recipient, from, year, intro, revealInOrder, memories, sound,
+      finale: { title, message, showKiss, kissLabel, kissOne, kissMany },
+    });
   }
   function unpack(text, template) {
     const saved = JSON.parse(text);

@@ -15,7 +15,9 @@ It works in one of two ways:
 
 1. Open `admin.html` in Chrome or Edge on a computer.
 2. Add as many photos as you like, each with a date and a note. Set the opening
-   text, the final message, and whether the kiss button appears.
+   text, the final message, and whether the button that
+   sends hearts appears and what it's called ("Send a kiss", "Send a hug"…). Turn
+   the chime and music on or off.
 3. Press **Preview** to try the pond and the final page, or **Open page** to see
    the real page with your details in a new tab, even before saving.
 4. Press **Save to site** and choose this folder (the one with `index.html`).
@@ -109,6 +111,7 @@ editor.
 | `js/cloud.js` | Accounts and online storage; the only file that knows about Firebase |
 | `firestore.rules` | Who can read and change what, and the hard limits |
 | `firebase.json` | Tells Firebase what to upload |
+| `js/sound.js` | The chime and music, generated in the browser |
 | `js/drawings.js` | Placeholder drawings for memories without a photo |
 | `js/photo-info.js` | Reads a photo's date and place |
 | `js/places.js` | Town list from [GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -116,7 +119,7 @@ editor.
 
 These settings are in `content.js` but not in the editor: `theme` (colours),
 `koiCount`, `finale.hint`, and `finale.kissMessages` (each line shows from that
-number of kisses on). The editor keeps whatever you put there.
+number of taps on, with `{count}`, `{one}` and `{many}` filled in). The editor keeps whatever you put there.
 
 To add a simple setting to the editor, add an input with
 `data-path="where.it.lives"` to `admin.html`, then use it in `js/pond.js`. With accounts on, also

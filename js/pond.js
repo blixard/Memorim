@@ -688,6 +688,7 @@ function catchFish(fish) {
   memoryFish.splice(memoryFish.indexOf(fish), 1);
   const memory = MEMORIES[CONFIG.revealInOrder ? caught : fish.index];
   photoOf(memory);
+  sound.chime(caught / Math.max(1, TOTAL - 1));
   caught++;
   updateCount();
   $("hud").classList.remove("bump");
@@ -1109,6 +1110,7 @@ function drawSky(t, dt) {
 function startFinale() {
   inFinale = true;
   skyLayer ||= paintSky();
+  sound.flourish();
   launchLanterns();
   rockets = []; embers = []; nextRocket = 3.4;
   kisses = 0;
@@ -1137,7 +1139,7 @@ const HEART = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="c
 function sendKiss() {
   kisses++;
   const reached = (CONFIG.finale.kissMessages || []).filter(([at]) => kisses >= at).pop();
-  $("kissCount").textContent = reached ? fill(reached[1], { count: kisses }) : kisses;
+  $("kissCount").textContent = reached ? fill(reached[1], { count: kisses, one: CONFIG.finale.kissOne || "kiss", many: CONFIG.finale.kissMany || "kisses" }) : kisses;
   if (kisses % 5 === 0) launchRocket(rand(.25, .75) * W, rand(.14, .3) * H, true);
 
   const box = $("kiss").getBoundingClientRect();
@@ -1264,6 +1266,7 @@ $("kiss").hidden = $("kissCount").hidden = CONFIG.finale.showKiss === false;
 
 addEventListener("pointerdown", () => document.documentElement.classList.add("by-pointer"), true);
 addEventListener("keydown", () => document.documentElement.classList.remove("by-pointer"), true);
+sound.setUp(CONFIG.sound);
 pondCanvas.addEventListener("pointerdown", e => tapPond(e.clientX, e.clientY));
 $("catchNext").addEventListener("click", () => { if (!busy && !inFinale && memoryFish.length) catchFish(memoryFish[0]); });
 $("closeModal").addEventListener("click", closeMemory);

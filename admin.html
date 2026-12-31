@@ -186,8 +186,19 @@
       <label class="field">Title <input type="text" data-path="finale.title"></label>
       <label class="field">Signed <input type="text" data-path="from"></label>
       <label class="field wide">Message <textarea data-path="finale.message" rows="4"></textarea></label>
-      <label class="check wide"><input type="checkbox" data-path="finale.showKiss" data-default="true" id="showKiss"> Show the kiss button</label>
-      <label class="field" id="kissLabelField">Kiss button text <input type="text" data-path="finale.kissLabel"></label>
+      <label class="check wide"><input type="checkbox" data-path="finale.showKiss" data-default="true" id="showKiss"> Show a button that sends hearts</label>
+      <label class="field kiss-field">Button name <input type="text" data-path="finale.kissLabel" placeholder="Send a hug" maxlength="40"></label>
+      <label class="field kiss-field">It counts one… <input type="text" data-path="finale.kissOne" data-default="kiss" placeholder="hug" maxlength="30"></label>
+      <label class="field kiss-field">…or several <input type="text" data-path="finale.kissMany" data-default="kisses" placeholder="hugs" maxlength="30"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sound</h2>
+    <p>Starts with the visitor's first tap. They can turn it off with the button in the corner of the pond.</p>
+    <div class="fields">
+      <label class="check"><input type="checkbox" data-path="sound.chime" data-default="true"> Rising chime when a fish is caught</label>
+      <label class="check"><input type="checkbox" data-path="sound.music" data-default="true"> Quiet background music</label>
     </div>
   </section>
 

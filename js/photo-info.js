@@ -67,8 +67,8 @@ function readTiff(view, start, little) {
   const link = tag => main.has(tag) ? directory(u32(main.get(tag).value)) : new Map();
   const details = link(0x8769), gps = link(0x8825);
 
-  // Taken, or scanned. The plain "modified" date is ignored, as editing changes it.
-  const taken = [0x9003, 0x9004].map(tag => parseDate(text(details.get(tag)))).find(Boolean) || null;
+  // Taken, or scanned. Some phones write only the general date, which editing can change, so it comes last.
+  const taken = [details.get(0x9003), details.get(0x9004), main.get(0x0132)].map(entry => parseDate(text(entry))).find(Boolean) || null;
   const lat = degrees(gps.get(2), text(gps.get(1))), lon = degrees(gps.get(4), text(gps.get(3)));
   const real = Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon);   // 0, 0 means "no fix"
   return { taken, position: real ? [lat, lon] : null };

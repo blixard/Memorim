@@ -89,40 +89,46 @@ window.MEMORIM = {
     "hint": "Tap a lantern to open its memory again.",
     "showKiss": true,
     "kissLabel": "Send a kiss",
+    "kissOne": "kiss",
+    "kissMany": "kisses",
     "kissMessages": [
       [
         1,
-        "One kiss, safely delivered."
+        "One {one}, safely delivered."
       ],
       [
         2,
-        "{count} kisses. Going well so far."
+        "{count} {many}. Going well so far."
       ],
       [
         5,
-        "{count} kisses. Someone's in a good mood."
+        "{count} {many}. Someone's in a good mood."
       ],
       [
         10,
-        "{count} kisses. My cheeks are full, try the forehead."
+        "{count} {many}. I'm running out of places to keep them."
       ],
       [
         20,
-        "{count} kisses. The koi are blushing."
+        "{count} {many}. The koi are blushing."
       ],
       [
         35,
-        "{count} kisses. This is going on your permanent record."
+        "{count} {many}. This is going on your permanent record."
       ],
       [
         50,
-        "{count} kisses. You owe me every one in person."
+        "{count} {many}. You owe me every one in person."
       ],
       [
         100,
-        "{count} kisses. All right, come here."
+        "{count} {many}. All right, come here."
       ]
     ]
+  },
+  "sound": {
+    "chime": true,
+    "music": true
   },
   "koiCount": 3,
   "theme": {

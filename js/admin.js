@@ -107,7 +107,8 @@ function bindSettings() {
   for (const input of document.querySelectorAll("[data-path]")) {
     const keys = input.dataset.path.split("."), last = keys.pop();
     const parent = () => keys.reduce((at, key) => at[key] ??= {}, content);
-    const value = parent()[last] ?? (input.dataset.default === "true" || "");
+    const standard = input.dataset.default ?? "";
+    const value = parent()[last] ?? (standard === "true" || standard);
     if (input.type === "checkbox") input.checked = value;
     else input.value = value;
     input.oninput = () => {
@@ -120,7 +121,7 @@ function bindSettings() {
 }
 
 function showKissField() {
-  $("kissLabelField").hidden = !$("showKiss").checked;
+  for (const field of document.querySelectorAll(".kiss-field")) field.hidden = !$("showKiss").checked;
 }
 
 /* ---------- memories ---------- */
